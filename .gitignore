@@ -10,3 +10,8 @@ new assets/
 dataheatmap/
 __pycache__/
 .venv/
+dist/
+pipeline/cache/
+.pytest_cache/
+.ruff_cache/
+rebuilt/

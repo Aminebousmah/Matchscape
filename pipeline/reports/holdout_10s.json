@@ -1,0 +1,13 @@
+{
+  "block_s": 10.0,
+  "hidden_frames": 514,
+  "gabarit": {
+    "median_m": 8.65,
+    "p90_m": 18.2
+  },
+  "matchscape": {
+    "median_m": 4.99,
+    "p90_m": 11.36
+  },
+  "positions": 7873
+}
