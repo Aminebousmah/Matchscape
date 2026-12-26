@@ -14,6 +14,23 @@
 
 > **C'est une reconstitution, pas une retransmission.** Buts, passes, tirs, remplacements et cartons sont réels. La position des joueurs entre deux observations est estimée, et l'erreur de cette estimation est mesurée plus bas.
 
+**Sommaire** : [Ce qu'on peut faire](#ce-quon-peut-faire) · [Le problème](#le-problème) · [La méthode](#la-méthode-pas-à-pas) · [Est-ce fidèle ?](#est-ce-fidèle-) · [Fluidité](#pourquoi-cest-fluide) · [Lancer](#lancer) · [Tests](#tests) · [Limites](#limites)
+
+## Ce qu'on peut faire
+
+- **Regarder** la finale entière : temps réglementaire, prolongation et tirs au but, soit 2 h 29 de temps simulé. Les arrêts de jeu passent en accéléré.
+- **Changer de caméra** : tribune, pelouse ou vue tactique.
+- **Sauter à un but** depuis le menu, ou n'importe où sur la frise.
+- **Suivre le match en chiffres** : score, possession, tirs et buts attendus, à jour à chaque instant.
+- **Tout voir d'en haut** sur le radar.
+
+| Commande | Effet |
+|---|---|
+| Espace | Lecture ou pause |
+| Flèches gauche et droite | 10 secondes en arrière ou en avant |
+| Bouton × | Vitesse : ×0,5, ×1, ×2, ×4 |
+| `?t=600` dans l'adresse | Démarrer à la 600e seconde |
+
 ## Le problème
 
 [StatsBomb Open Data](https://github.com/statsbomb/open-data) décrit chaque action d'un match : qui, où, quand. Une partie des actions est accompagnée d'une « image 360 », la position des joueurs visibles à cet instant. Mais ces silhouettes sont **anonymes**, il en manque souvent, et rien n'existe entre deux images.
@@ -32,11 +49,44 @@ flowchart LR
     F --> G["Rendu three.js"]
 ```
 
+## La méthode, pas à pas
+
+### Les joueurs
+
 - **Un placement attendu** pour chaque joueur, appris sur le match lui-même : une régression selon la position du ballon et l'équipe en possession.
 - **Un suivi multi-cibles.** Chaque silhouette est attribuée au joueur le plus probable, en tenant compte de l'incertitude sur sa position du moment.
 - **Un filtre de Kalman suivi d'un lissage de Rauch-Tung-Striebel.** Il cherche la trajectoire la plus probable d'un corps qui a de l'inertie, en utilisant le passé et le futur. Position et vitesse sont continues par construction.
 
-Au passage, une particularité non documentée des données : certaines images 360 sont enregistrées dans le repère de l'adversaire. Sans correction, des gardiens se retrouvent dans le mauvais but (`frame_viewpoint`, dans `source.py`).
+Identifier et placer dépendent l'un de l'autre. Le moteur fait donc deux tours : il attribue les silhouettes, réapprend le placement de chacun, puis recommence. Une observation qui contredit toutes les autres perd du poids. Si un joueur dépasse quand même 9 m/s, soit 32 km/h, les observations autour de ce sprint sont affaiblies jusqu'à ce que la course redevienne humaine.
+
+| Source | Confiance (écart type) |
+|---|---:|
+| Le joueur touche le ballon ici | 0,8 m |
+| Silhouette d'une image 360 | 1,5 m |
+| Placement attendu | 22 m |
+
+Le placement attendu ne pèse donc presque rien dès que quelqu'un a vu le joueur.
+
+### Le ballon
+
+Le ballon n'est **pas** lissé : ses changements brutaux de vitesse sont ce qui fait qu'une frappe ressemble à une frappe. Sa trajectoire est une suite de 2 920 points clés, reliés par quatre types de tronçons :
+
+| Tronçon | Comportement |
+|---|---|
+| **Au sol** | Passe qui roule |
+| **En l'air** | Courbe dont la hauteur dépend du temps de vol |
+| **Conduit** | Attaché aux pieds du porteur |
+| **Arrêté** | Ramené à l'endroit de la reprise |
+
+Aucun ballon ne dépasse 36 m/s. Un but n'est annoncé qu'au moment où le ballon affiché entre dans la cage.
+
+### Le fichier envoyé au navigateur
+
+Une position tous les 0,4 s, arrondie à 2 cm, pour 35 joueurs. Au lieu des positions, le fichier stocke les variations de leurs variations : presque uniquement de petits nombres, que gzip compresse très bien. Le match entier tient en 467 Ko. Le navigateur retrouve le mouvement continu par interpolation cubique.
+
+### Un piège dans les données
+
+Une particularité non documentée : certaines images 360 sont enregistrées dans le repère de l'adversaire. Sans correction, des gardiens se retrouvent dans le mauvais but (`frame_viewpoint`, dans `source.py`).
 
 ## Est-ce fidèle ?
 
@@ -81,7 +131,9 @@ npm install
 npm run dev
 ```
 
-Espace : pause. Flèches : 10 secondes en avant ou en arrière. Le match est déjà dans le dépôt. Pour le reconstruire depuis les fichiers publics de StatsBomb, ou en choisir un autre :
+Le match est déjà dans le dépôt : Node.js suffit.
+
+Pour le reconstruire depuis les fichiers publics de StatsBomb, ou en choisir un autre :
 
 ```bash
 cd pipeline
@@ -91,6 +143,25 @@ uv run python -m matchscape.evaluate --block 10
 ```
 
 Le match choisi doit posséder des images 360. Les tenues de l'Argentine et de la France sont définies à la main ; les autres équipes reçoivent des couleurs par défaut.
+
+## Tests
+
+```bash
+cd pipeline
+uv run pytest -q
+```
+
+```bash
+cd web
+npm test
+```
+
+| Où | Ce qui est vérifié |
+|---|---|
+| **Pipeline** | Repère et horloge, détection des images 360 inversées, lissage meilleur que les observations brutes, une silhouette par joueur, vitesse du ballon, fichier relu à l'identique |
+| **Web** | Aucun saut de joueur ni de ballon, bon score et bons buteurs, ballon dans la cage à chaque but, onze joueurs par équipe, horloge qui ne recule jamais |
+
+À chaque modification, la CI reconstruit aussi le match **depuis les fichiers publics de StatsBomb** et recalcule l'erreur. Le site n'est publié que si les tests passent.
 
 ## Structure
 
